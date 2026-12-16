@@ -42,3 +42,7 @@ File and resource requests now have a 180-second overall timeout (ordinary HTML 
 ## v0.4.0
 
 Scan the current course or discover courses from visible navigation and the ordinary My courses page, then select individual activities with expandable course/week groups, checkboxes and search. Scan filters apply before selection; download starts only after confirmation. Discovery is best-effort (dynamic dashboard cards may not be present in fetched HTML). All authenticated GETs use the browser's existing same-origin session; no cookies are read, copied or stored. No live v0.4.0 test yet. The dedicated extension-only ZIP is packaged in site/downloads/aitu-tools.zip.
+
+## v0.5.0 — dashboard beta
+
+The website now has Overview, Deadlines, Courses and Downloads views. Install the updated extension (new LMS-only host permission required), open the live My courses tab, then sync from aitu.n29.kz. The extension reads only visible course cards via the existing authenticated session, passes a bounded metadata snapshot to the local dashboard page, and keeps it in memory. No cookies, grade data or raw HTML are sent to the website server. Course discovery is best-effort; General exams are separated from teaching deadlines and submission status is deliberately unknown. Live browser testing is pending. Website download manager opens the existing LMS panel; no background sync.

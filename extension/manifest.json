@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AITU Tools",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local, read-only Moodle course and assignment exports.",
   "permissions": [
     "activeTab",
@@ -12,5 +12,19 @@
   },
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "host_permissions": [
+    "https://lms.astanait.edu.kz/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://aitu.n29.kz/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
 }

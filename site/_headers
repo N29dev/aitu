@@ -1,0 +1,7 @@
+/
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'
+/downloads/aitu-tools.zip
+  Content-Disposition: attachment; filename="aitu-tools.zip"
+  Cache-Control: no-cache
