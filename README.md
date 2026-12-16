@@ -38,3 +38,7 @@ Each LMS request (including response streaming) has a 45-second timeout. Progres
 ## v0.3.2
 
 File and resource requests now have a 180-second overall timeout (ordinary HTML page requests remain at 45 seconds). The connecting display shows elapsed seconds and failed body transfers report bytes received. A real v0.3.1 Computational Mathematics export completed with five of six activities; the larger practice presentation timed out. The larger timeout is a mitigation, not a confirmed fix for that file.
+
+## v0.4.0
+
+Scan the current course or discover courses from visible navigation and the ordinary My courses page, then select individual activities with expandable course/week groups, checkboxes and search. Scan filters apply before selection; download starts only after confirmation. Discovery is best-effort (dynamic dashboard cards may not be present in fetched HTML). All authenticated GETs use the browser's existing same-origin session; no cookies are read, copied or stored. No live v0.4.0 test yet. The dedicated extension-only ZIP is packaged in site/downloads/aitu-tools.zip.

@@ -139,7 +139,7 @@
   }
   const host=document.createElement("div"); host.id="aitu-tools-panel";
   const shadow=host.attachShadow({mode:"open"});
-  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(400px,calc(100vw - 40px));padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="page">Current course / activity</option><option value="visible">Courses visible on this page</option></select><label for="week">Sections</label><select id="week"><option value="teaching">All teaching weeks (exclude General)</option><option value="current">Current week</option><option value="all">All sections including General</option></select><label for="mode">Export</label><select id="mode"><option value="all">Assignments + course materials</option><option value="assign">Assignments + announcements + attachments</option><option value="text">Assignment instructions only</option><option value="overdue">Past-due assignments (not necessarily unsubmitted)</option></select><button class="primary" id="run">Download ZIP</button><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
+  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(640px,calc(100vw - 40px));max-height:calc(100vh - 90px);overflow:auto;padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}.tree{border:1px solid #41536e;border-radius:10px;padding:10px;max-height:42vh;overflow:auto;margin-top:10px}.tree label{display:flex;align-items:flex-start;gap:8px;margin:6px 0;cursor:pointer}.tree details{padding:5px 0}.tree summary{cursor:pointer;list-style:revert}.tree .branch{margin-left:18px;border-left:1px solid #35465d;padding-left:10px}.tree .hint{color:#a8bbd2;font-size:12px}.tools{display:flex;gap:8px}.tools button{width:auto;flex:1}.tree input[type=checkbox]{accent-color:#78aaff;flex:none;margin-top:4px}input[type=search]{width:100%;font:inherit;padding:9px;background:#22334c;color:inherit;border:1px solid #41536e;border-radius:8px}.tree [hidden], [hidden]{display:none!important}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="visible">My courses (discover from LMS)</option><option value="page">Current course / activity</option></select><label for="week">Sections</label><select id="week"><option value="teaching">All teaching weeks (exclude General)</option><option value="current">Current week</option><option value="all">All sections including General</option></select><label for="mode">Export</label><select id="mode"><option value="all">Assignments + course materials</option><option value="assign">Assignments + announcements + attachments</option><option value="text">Assignment instructions only</option><option value="overdue">Past-due assignments (not necessarily unsubmitted)</option></select><button class="primary" id="run">Scan and choose materials</button><div id="chooser" hidden></div><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
   document.documentElement.append(host);
   const $=s=>shadow.querySelector(s);
   let controller=null;
@@ -266,6 +266,67 @@
       put(folder+"/README.md","# "+name+"\n\nSource: "+a.url+"\n\n"+content+"\n");
       records.push({kind:a.kind,id:a.id,title:name,source:a.url,path:folder+"/README.md",attachments:local.size,section:a.section??null,dates:a.dates??{},due:dueISO(a.dates?.due)});
     }
+    // Keep selections and course documents in this tab, never on a remote server.
+    function choose(groups){
+      return new Promise((resolve,reject)=>{
+        const area=$("#chooser");area.replaceChildren();area.hidden=false;
+        const make=(tag,txt,parent)=>{const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(parent)parent.append(el);return el;};
+        const search=make("input",undefined,area);search.type="search";search.placeholder="Search courses, weeks, activities";
+        const toolbar=make("div",undefined,area);toolbar.className="tools";
+        const all=make("button","Select all",toolbar),none=make("button","Clear",toolbar);
+        const tree=make("div",undefined,area);tree.className="tree";
+        const countText=make("p","",area),download=make("button","Download selected ZIP",area);download.className="primary";
+        const items=[],parents=[];
+        function checkBox(parent,title){
+          const lab=make("label",undefined,parent),cb=make("input",undefined,lab);cb.type="checkbox";make("span",title,lab);return {lab,cb};
+        }
+        function sync(){
+          for(const {cb,children} of parents){
+            const n=children.filter(x=>x.cb.checked).length;cb.checked=n===children.length&&n>0;cb.indeterminate=n>0&&n<children.length;
+          }
+          const n=items.filter(x=>x.cb.checked).length;countText.textContent=n+" / "+items.length+" activities selected";
+          download.disabled=!n||n>MAX_ACTIVITIES;
+          if(n>MAX_ACTIVITIES)countText.textContent+=" (maximum "+MAX_ACTIVITIES+")";
+        }
+        function parentCheck(summary,title,children){
+          const {lab,cb}=checkBox(summary,title);
+          lab.style.display="inline-flex";
+          lab.addEventListener("click",e=>e.stopPropagation());
+          cb.addEventListener("change",()=>{for(const child of children)child.cb.checked=cb.checked;sync();});
+          parents.push({cb,children});
+        }
+        for(const group of groups){
+          if(!group.list.length)continue;
+          const detail=make("details",undefined,tree);detail.open=groups.length===1;
+          const summary=make("summary",undefined,detail),branch=make("div",undefined,detail);branch.className="branch";
+          const children=[],sections=new Map();
+          for(const a of group.list){const key=a.section?.number??"none";if(!sections.has(key))sections.set(key,[]);sections.get(key).push(a);}
+          for(const acts of sections.values()){
+            const d=make("details",undefined,branch);d.open=acts[0].current||groups.length===1;
+            const sum=make("summary",undefined,d),body=make("div",undefined,d);body.className="branch";const leaves=[];
+            for(const a of acts){
+              const {lab,cb}=checkBox(body,a.title);
+              const hint=make("span"," · "+a.kind+(a.restricted?" · visible description only":"")+(a.dates?.due?" · Due "+a.dates.due:""),lab);hint.className="hint";
+              cb.checked=true;const item={a,group,cb,lab,search:(group.title+" "+(a.section?.name||"")+" "+a.title+" "+a.kind).toLowerCase(),detail,d};
+              items.push(item);leaves.push(item);children.push(item);cb.onchange=sync;
+            }
+            parentCheck(sum,(acts[0].section?.name||"Activities")+" ("+acts.length+")",leaves);
+          }
+          parentCheck(summary,group.title+" ("+children.length+")",children);
+        }
+        all.onclick=()=>{for(const x of items)x.cb.checked=true;sync();};
+        none.onclick=()=>{for(const x of items)x.cb.checked=false;sync();};
+        search.oninput=()=>{
+          const q=search.value.toLowerCase().trim();
+          for(const x of items){x.lab.hidden=!x.search.includes(q);if(q&&!x.lab.hidden){x.detail.open=true;x.d.open=true;}}
+        };
+        function finish(){signal.removeEventListener("abort",abort);area.hidden=true;area.replaceChildren();}
+        function abort(){finish();reject(new DOMException("Cancelled","AbortError"));}
+        signal.addEventListener("abort",abort,{once:true});
+        download.onclick=()=>{const selected=items.filter(x=>x.cb.checked);finish();resolve(selected);};
+        if(signal.aborted){abort();return;}sync();
+      });
+    }
     async function handle(a,folder){
       check();
       if(++count>MAX_ACTIVITIES){errors.push({source:a.url,error:"Activity limit reached"});return;}
@@ -319,53 +380,65 @@
         }
       }catch(e){check();errors.push({source:a.url,error:e.name==="TimeoutError"?"Request timed out after 45 seconds":e.message});}
     }
-    $("#run").disabled=true;$("#cancel").disabled=false;
+    $("#run").disabled=true;$("#cancel").disabled=false;for(const id of ["scope","week","mode"])$("#"+id).disabled=true;
     try{
       const current=activity(location.href);
-      const courseLinks=links(document,location.href).filter(x=>x.kind==="course").slice(0,MAX_COURSES);
+      let courseLinks=links(document,location.href).filter(x=>x.kind==="course");
+      if(scope==="visible"){
+        // The normal My courses page can expose additional course links.
+        try{
+          activeTitle="My courses";
+          const d=await page(origin+"/my/courses.php");
+          courseLinks.push(...links(d,origin+"/my/courses.php").filter(x=>x.kind==="course"));
+        }catch(e){check();errors.push({source:origin+"/my/courses.php",error:"Course discovery: "+e.message});}
+      }
+      courseLinks=[...new Map(courseLinks.map(c=>[c.id,c])).values()].slice(0,MAX_COURSES);
       let courses=scope==="visible"?courseLinks:current?.kind==="course"?[{...current,title:heading(document)}]:[];
       if(scope==="visible"&&current?.kind==="course"&&!courses.some(x=>x.id===current.id))courses=[{...current,title:heading(document)},...courses].slice(0,MAX_COURSES);
-      if(scope==="visible"&&courses.length===0&&current?.kind!=="course")throw Error("No course links found. Open a course or dashboard.");
-      if(courses.length){
-        for(const c of courses){
-          check();if(count>=MAX_ACTIVITIES)break;
-          try{
-            activeTitle=c.title;log("Scanning "+c.title);
-            const d=c.url===current?.url?document:await page(c.url);
-            const folder="courses/"+c.id+"-"+safe(heading(d)||c.title);
-            const discovered=courseActivities(d,c.url);
-            const list=discovered.filter(a=>{
-              if(week==="current"&&!a.current)return false;
-              if(week==="teaching"&&a.section?.number==="0")return false;
-              if(mode!=="all"&&a.kind!=="assign"&&a.kind!=="label")return false;
-              if(mode==="overdue"){
-                if(a.kind==="label")return true;
-                const due=dueISO(a.dates?.due);
-                if(!due||Date.parse(due)>=Date.now())return false;
-              }
-              return true;
-            });
-            put(folder+"/course.json",JSON.stringify({id:c.id,title:heading(d),source:c.url,activities:list,discoveredCount:discovered.length},null,2));
-            if(!list.length)errors.push({source:c.url,error:"No activities matched the selected filters"});
-            for(const a of list){
-              if(count>=MAX_ACTIVITIES){errors.push({source:c.url,error:"Activity limit reached"});break;}
-              const section=a.section?(a.section.number==="0"?"general":safe(a.section.name)):"unsectioned";
-              await handle(a,folder+"/"+section+"/"+a.kind+"-"+a.id+"-"+safe(a.title));
-            }
-          }catch(e){check();errors.push({source:c.url,error:e.message});}
+      const groups=[];
+      for(const c of courses){
+        check();
+        try{
+          activeTitle=c.title;log("Scanning "+c.title);
+          const d=c.url===current?.url?document:await page(c.url);
+          const title=heading(d)||c.title,folder="courses/"+c.id+"-"+safe(title);
+          const discovered=courseActivities(d,c.url);
+          const list=discovered.filter(a=>{
+            if(week==="current"&&!a.current)return false;
+            if(week==="teaching"&&a.section?.number==="0")return false;
+            if(mode!=="all"&&a.kind!=="assign"&&a.kind!=="label")return false;
+            if(mode==="overdue"&&a.kind!=="label"){const due=dueISO(a.dates?.due);if(!due||Date.parse(due)>=Date.now())return false;}
+            return true;
+          });
+          groups.push({c,title,folder,list,discoveredCount:discovered.length});
+        }catch(e){check();errors.push({source:c.url,error:e.message});}
+      }
+      if(!courses.length&&current&&current.kind!=="course"){
+        const title=assignmentTitle(document,current);
+        if(mode==="all"||current.kind==="assign")groups.push({c:null,title,folder:"activity-"+current.id+"-"+safe(title),list:[{...current,title}],discoveredCount:1});
+      }
+      if(!groups.some(g=>g.list.length))throw Error("No activities matched. Try another scope, section or export type.");
+      log("Scan complete. Choose materials below the scan button. "+errors.length+" scan errors.");
+      const selected=await choose(groups);
+      check();
+      for(const group of groups){
+        const list=selected.filter(x=>x.group===group).map(x=>x.a);
+        if(!list.length)continue;
+        if(group.c)put(group.folder+"/course.json",JSON.stringify({id:group.c.id,title:group.title,source:group.c.url,activities:list,discoveredCount:group.discoveredCount},null,2));
+        for(const a of list){
+          check();
+          const section=a.section?(a.section.number==="0"?"general":safe(a.section.name)):"unsectioned";
+          await handle(a,group.c?group.folder+"/"+section+"/"+a.kind+"-"+a.id+"-"+safe(a.title):group.folder);
         }
-      }else if(current&&current.kind!=="course"){
-        if(mode!=="all"&&current.kind!=="assign")throw Error("Choose course materials to export this activity.");
-        const title=assignmentTitle(document,current); await handle({...current,title},"activity-"+current.id+"-"+safe(title));
-      }else throw Error("Open an LMS course or assignment, or choose visible courses.");
+      }
       check();
       if(!records.length) throw Error("No activities exported. "+(errors[0]?.error||"Try choosing Assignments + course materials or a different week."));
       put("CONTEXT.md","# AITU study pack\n\nExported "+new Date().toISOString()+" from the student's own Moodle session. This pack is a bounded snapshot, not a complete LMS backup. Assignment status may be private. Review before sharing.\n\nSee manifest.json for included and skipped activities. Dates and status are copied as displayed, not interpreted.\n");
-      put("manifest.json",JSON.stringify({version:3,exportedAt:new Date().toISOString(),mode,week,records,errors},null,2));
+      put("manifest.json",JSON.stringify({version:4,exportedAt:new Date().toISOString(),mode,week,records,errors},null,2));
       const blob=globalThis.aituZip.zip(entries), objectUrl=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=objectUrl;a.download="AITU-study-pack-"+new Date().toISOString().slice(0,10)+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
       log("ZIP prepared: "+records.length+" records, "+entries.size+" files, "+errors.length+" skipped. Review manifest.json."+(errors.length?"\n"+errors.slice(0,5).map(e=>e.error).join("\n"):""));
     }catch(e){log(signal.aborted?"Export cancelled.":e.message);}
-    finally{controller=null;$("#run").disabled=false;$("#cancel").disabled=true;}
+    finally{controller=null;$("#run").disabled=false;$("#cancel").disabled=true;for(const id of ["scope","week","mode"])$("#"+id).disabled=false;}
   };
 })();
