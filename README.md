@@ -30,3 +30,7 @@ Next: verify v0.2.0 on live courses, test multi-course materials, add per-week s
 ## v0.3.0
 
 Exports inline Moodle labels/announcements and assignment descriptions that are already visible on course pages, even when the assignment link is restricted. It never opens restricted activities or downloads their hidden attachments. The default mode includes course materials and announcements; no empty ZIP is offered when filters match nothing. Past-due mode includes announcements for context. Tested against the structure of supplied HTML, not yet live-tested. Dates use the displayed AITU timezone.
+
+## v0.3.1
+
+Each LMS request (including response streaming) has a 45-second timeout. Progress displays bytes received; failed downloads are skipped and recorded. PDF/resource wrapper pages support visible same-origin Moodle file links, objects, embeds and iframes. HTML bodies are bounded to 8 MiB. Live download testing is still required.

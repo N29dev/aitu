@@ -159,34 +159,67 @@
       if(entries.has(path)) throw Error("Duplicate archive path");
       entries.set(path,data);total+=length;
     }
+    const REQUEST_TIMEOUT=45000;
+    let activeTitle="Course page";
+    const mib=n=>(n/1048576).toFixed(2)+" MiB";
     async function request(u){
       check();await delay();check();
-      const r=await fetch(u,{credentials:"same-origin",signal,cache:"no-store",referrerPolicy:"same-origin"});
-      if(!r.ok || !url(r.url) || /\/login\//.test(new URL(r.url).pathname)) throw Error("Unavailable or sign-in required");
+      log("Exporting "+count+": "+activeTitle+"\nConnecting to LMS (45 s timeout)\n"+mib(total)+" collected");
+      const requestSignal=AbortSignal.any([signal,AbortSignal.timeout(REQUEST_TIMEOUT)]);
+      const r=await fetch(u,{credentials:"same-origin",signal:requestSignal,cache:"no-store",referrerPolicy:"same-origin"});
+      if(!r.ok || !url(r.url) || /\/login\//.test(new URL(r.url).pathname)){
+        if(r.body)void r.body.cancel().catch(()=>{});
+        throw Error("Unavailable or sign-in required (HTTP "+r.status+")");
+      }
       return r;
     }
     async function page(u){
       const r=await request(u);
-      if(!(r.headers.get("content-type")||"").includes("text/html")) throw Error("Expected an HTML page");
-      const d=new DOMParser().parseFromString(await r.text(),"text/html");
+      if(!(r.headers.get("content-type")||"").includes("text/html")){
+        if(r.body)void r.body.cancel().catch(()=>{});
+        throw Error("Expected an HTML page");
+      }
+      const d=new DOMParser().parseFromString(new TextDecoder().decode(await readBytes(r,8*1048576)),"text/html");
       if(d.querySelector('form#login, input[name="password"]')) throw Error("Sign in required");
       return d;
     }
-    async function readBytes(r){
+    async function readBytes(r,limit=MAX_FILE){
       const expected=Number(r.headers.get("content-length")||0);
-      const max=Math.min(MAX_FILE,MAX_TOTAL-total-65536);
-      if(max<=0||expected>max) throw Error("File exceeds export limit");
+      const max=Math.min(limit,MAX_TOTAL-total-65536);
+      if(max<=0||expected>max){
+        if(r.body)void r.body.cancel().catch(()=>{});
+        throw Error("File exceeds export limit");
+      }
       if(!r.body) throw Error("Empty response");
-      const reader=r.body.getReader(), chunks=[];let size=0;
+      const reader=r.body.getReader(),chunks=[];let size=0,last=0,complete=false;
       try{
-        while(true){check();const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error("File exceeds export limit");chunks.push(value);}
-      }finally{await reader.cancel().catch(()=>{});}
-      const out=new Uint8Array(size);let i=0;for(const c of chunks){out.set(c,i);i+=c.length;}return out;
+        while(true){
+          check();
+          const {done,value}=await reader.read();
+          if(done){complete=true;break;}
+          size+=value.length;
+          if(size>max)throw Error("File exceeds export limit");
+          chunks.push(value);
+          if(Date.now()-last>=180){
+            last=Date.now();
+            log("Exporting "+count+": "+activeTitle+"\nReceiving: "+mib(size)+(expected?" / "+mib(expected):"")+"\n"+mib(total)+" collected; "+errors.length+" skipped");
+          }
+        }
+      }finally{
+        if(!complete)void reader.cancel().catch(()=>{});
+        else reader.releaseLock();
+      }
+      const out=new Uint8Array(size);let i=0;
+      for(const c of chunks){out.set(c,i);i+=c.length;}
+      return out;
     }
     async function attach(f,folder,index,label){
       const r=await request(f);
       const type=r.headers.get("content-type")||"";
-      if(/text\/html/i.test(type)) throw Error("File returned HTML; skipped");
+      if(/text\/html/i.test(type)){
+        if(r.body)void r.body.cancel().catch(()=>{});
+        throw Error("File returned HTML; skipped");
+      }
       const final=new URL(r.url);
       const filePath=final.searchParams.get("file")||final.pathname;
       let name=filePath.split("/").pop()||label||"attachment";
@@ -221,7 +254,7 @@
     async function handle(a,folder){
       check();
       if(++count>MAX_ACTIVITIES){errors.push({source:a.url,error:"Activity limit reached"});return;}
-      log("Exporting "+count+": "+a.title+"\n"+(total/1048576).toFixed(1)+" MiB collected");
+      activeTitle=a.title; log("Exporting "+count+": "+a.title+"\n"+mib(total)+" collected");
       try{
         if(a.inlineOnly){
           const name=a.title||a.kind;
@@ -238,8 +271,25 @@
           // A Moodle resource may redirect to a file or return a page with a file link.
           const r=await request(a.url);
           if((r.headers.get("content-type")||"").includes("text/html")){
-            const d=new DOMParser().parseFromString(await r.text(),"text/html");
-            await writePage(d,a,folder);
+            const d=new DOMParser().parseFromString(new TextDecoder().decode(await readBytes(r,8*1048576)),"text/html");
+            if(d.querySelector('form#login, input[name="password"]'))throw Error("Sign in required");
+            const root=main(d);
+            const candidates=new Set();
+            for(const el of root.querySelectorAll("object[data],embed[src],iframe[src],a[href]")){
+              const raw=el.getAttribute("data")||el.getAttribute("src")||el.getAttribute("href");
+              const f=fileUrl(raw,r.url);
+              if(f)candidates.add(f);
+            }
+            if(!candidates.size)throw Error("Resource page did not expose a downloadable Moodle file");
+            let i=0;
+            for(const f of candidates){
+              check();
+              if(i>=20)break;
+              try{
+                const path=await attach(f,folder,++i,a.title);
+                records.push({kind:a.kind,id:a.id,title:a.title,source:a.url,path:folder+"/"+path,section:a.section??null});
+              }catch(e){check();errors.push({source:a.url,error:e.name==="TimeoutError"?"File request timed out after 45 seconds":e.message});}
+            }
           }else{
             const final=new URL(r.url);
             if(!/^\/pluginfile\.php(?:\/|$)/.test(final.pathname))throw Error("Unsupported resource response");
@@ -252,7 +302,7 @@
           const d=a.url===activity(location.href)?.url?document:await page(a.url);
           await writePage(d,a,folder);
         }
-      }catch(e){check();errors.push({source:a.url,error:e.message});}
+      }catch(e){check();errors.push({source:a.url,error:e.name==="TimeoutError"?"Request timed out after 45 seconds":e.message});}
     }
     $("#run").disabled=true;$("#cancel").disabled=false;
     try{
@@ -265,7 +315,7 @@
         for(const c of courses){
           check();if(count>=MAX_ACTIVITIES)break;
           try{
-            log("Scanning "+c.title);
+            activeTitle=c.title;log("Scanning "+c.title);
             const d=c.url===current?.url?document:await page(c.url);
             const folder="courses/"+c.id+"-"+safe(heading(d)||c.title);
             const discovered=courseActivities(d,c.url);
@@ -299,7 +349,7 @@
       put("manifest.json",JSON.stringify({version:3,exportedAt:new Date().toISOString(),mode,week,records,errors},null,2));
       const blob=globalThis.aituZip.zip(entries), objectUrl=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=objectUrl;a.download="AITU-study-pack-"+new Date().toISOString().slice(0,10)+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
-      log("ZIP prepared: "+records.length+" activities, "+entries.size+" files, "+errors.length+" skipped. Review manifest.json.");
+      log("ZIP prepared: "+records.length+" records, "+entries.size+" files, "+errors.length+" skipped. Review manifest.json."+(errors.length?"\n"+errors.slice(0,5).map(e=>e.error).join("\n"):""));
     }catch(e){log(signal.aborted?"Export cancelled.":e.message);}
     finally{controller=null;$("#run").disabled=false;$("#cancel").disabled=true;}
   };
