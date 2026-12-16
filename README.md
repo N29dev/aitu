@@ -46,3 +46,7 @@ Scan the current course or discover courses from visible navigation and the ordi
 ## v0.5.0 — dashboard beta
 
 The website now has Overview, Deadlines, Courses and Downloads views. Install the updated extension (new LMS-only host permission required), open the live My courses tab, then sync from aitu.n29.kz. The extension reads only visible course cards via the existing authenticated session, passes a bounded metadata snapshot to the local dashboard page, and keeps it in memory. No cookies, grade data or raw HTML are sent to the website server. Course discovery is best-effort; General exams are separated from teaching deadlines and submission status is deliberately unknown. Live browser testing is pending. Website download manager opens the existing LMS panel; no background sync.
+
+## v0.6.0 — automatic sync and grades beta
+
+Dashboard refreshes on opening/focus and every 15 minutes while visible and an LMS tab is available. Session cache uses chrome.storage.session, not a server or persistent website storage. Settings can disable sync and clear the cache; clear before account switching. Read-only standard Moodle grade report parser and assignment submission-status table checks (up to 30 prioritized assignments, 115-second scan budget). Unknown or unavailable values are never inferred. Actual AITU grade-report HTML has not yet been verified. No background polling while the dashboard is closed.
