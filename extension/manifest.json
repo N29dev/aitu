@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AITU Tools",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Local, read-only Moodle course and assignment exports.",
   "permissions": [
     "activeTab",

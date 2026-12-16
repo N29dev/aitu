@@ -159,14 +159,25 @@
       if(entries.has(path)) throw Error("Duplicate archive path");
       entries.set(path,data);total+=length;
     }
-    const REQUEST_TIMEOUT=45000;
+    const REQUEST_TIMEOUT=45000, RESOURCE_TIMEOUT=180000;
     let activeTitle="Course page";
+    const responseTimeouts=new WeakMap();
     const mib=n=>(n/1048576).toFixed(2)+" MiB";
-    async function request(u){
+    async function request(u,timeout=REQUEST_TIMEOUT){
       check();await delay();check();
-      log("Exporting "+count+": "+activeTitle+"\nConnecting to LMS (45 s timeout)\n"+mib(total)+" collected");
-      const requestSignal=AbortSignal.any([signal,AbortSignal.timeout(REQUEST_TIMEOUT)]);
-      const r=await fetch(u,{credentials:"same-origin",signal:requestSignal,cache:"no-store",referrerPolicy:"same-origin"});
+      const start=Date.now();
+      const update=()=>log("Exporting "+count+": "+activeTitle+"\nConnecting to LMS ("+Math.floor((Date.now()-start)/1000)+" / "+timeout/1000+" s)\n"+mib(total)+" collected; "+errors.length+" skipped");
+      update();
+      const ticker=setInterval(update,1000);
+      const requestSignal=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
+      let r;
+      try {
+        r=await fetch(u,{credentials:"same-origin",signal:requestSignal,cache:"no-store",referrerPolicy:"same-origin"});
+      } catch(e) {
+        if(e.name==="TimeoutError")throw Error("Connection timed out after "+timeout/1000+" seconds");
+        throw e;
+      } finally {clearInterval(ticker);}
+      responseTimeouts.set(r,timeout);
       if(!r.ok || !url(r.url) || /\/login\//.test(new URL(r.url).pathname)){
         if(r.body)void r.body.cancel().catch(()=>{});
         throw Error("Unavailable or sign-in required (HTTP "+r.status+")");
@@ -195,7 +206,11 @@
       try{
         while(true){
           check();
-          const {done,value}=await reader.read();
+          const {done,value}=await reader.read().catch(e=>{
+            if(e.name==="TimeoutError"||e.name==="AbortError"&&!signal.aborted)
+              throw Error("Response timed out (limit "+(responseTimeouts.get(r)||REQUEST_TIMEOUT)/1000+" s; received "+mib(size)+")");
+            throw e;
+          });
           if(done){complete=true;break;}
           size+=value.length;
           if(size>max)throw Error("File exceeds export limit");
@@ -214,7 +229,7 @@
       return out;
     }
     async function attach(f,folder,index,label){
-      const r=await request(f);
+      const r=await request(f,RESOURCE_TIMEOUT);
       const type=r.headers.get("content-type")||"";
       if(/text\/html/i.test(type)){
         if(r.body)void r.body.cancel().catch(()=>{});
@@ -269,7 +284,7 @@
         if(a.kind==="resource"){
           if(mode!=="all")return;
           // A Moodle resource may redirect to a file or return a page with a file link.
-          const r=await request(a.url);
+          const r=await request(a.url,RESOURCE_TIMEOUT);
           if((r.headers.get("content-type")||"").includes("text/html")){
             const d=new DOMParser().parseFromString(new TextDecoder().decode(await readBytes(r,8*1048576)),"text/html");
             if(d.querySelector('form#login, input[name="password"]'))throw Error("Sign in required");

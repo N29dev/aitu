@@ -34,3 +34,7 @@ Exports inline Moodle labels/announcements and assignment descriptions that are 
 ## v0.3.1
 
 Each LMS request (including response streaming) has a 45-second timeout. Progress displays bytes received; failed downloads are skipped and recorded. PDF/resource wrapper pages support visible same-origin Moodle file links, objects, embeds and iframes. HTML bodies are bounded to 8 MiB. Live download testing is still required.
+
+## v0.3.2
+
+File and resource requests now have a 180-second overall timeout (ordinary HTML page requests remain at 45 seconds). The connecting display shows elapsed seconds and failed body transfers report bytes received. A real v0.3.1 Computational Mathematics export completed with five of six activities; the larger practice presentation timed out. The larger timeout is a mitigation, not a confirmed fix for that file.
