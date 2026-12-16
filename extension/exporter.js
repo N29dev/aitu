@@ -37,6 +37,47 @@
     }
     return [...out.values()];
   }
+  // Read the visible Moodle course cards, not incidental navigation/availability links.
+  function courseActivities(d,base) {
+    const sections=[...d.querySelectorAll('.course-content [data-for="section"]')];
+    if(!sections.length) return links(main(d),base).filter(a=>a.kind!=="course").map(a=>({...a,section:null,current:false,dates:{}}));
+    const result=[];
+    for(const section of sections){
+      const number=section.getAttribute("data-number")??section.getAttribute("data-sectionid");
+      const sectionName=clean(section.getAttribute("data-sectionname")||section.querySelector(".sectionname")?.textContent)||"Section";
+      for(const cm of section.querySelectorAll('[data-for="cmitem"]')){
+        const card=cm.querySelector('[data-activityname]');
+        const link=cm.querySelector(".activityname a[href]");
+        const a=link&&activity(link.getAttribute("href"),base);
+        // Restricted cards are visible but not linked; never synthesize a URL for them.
+        if(!a||a.kind==="course"||cm.querySelector(".availabilityinfo.isrestricted"))continue;
+        const dates={};
+        for(const item of cm.querySelectorAll(".activity-dates .date-item")){
+          const label=clean(item.querySelector(".date-item-label")?.textContent).replace(/:$/,"").toLowerCase();
+          if(label)dates[label]=clean(item.textContent).replace(/^[^:]+:\s*/,"");
+        }
+        result.push({...a,title:clean(card?.getAttribute("data-activityname")||link.textContent)||a.kind,section:{number,name:sectionName},current:section.classList.contains("current"),dates});
+      }
+    }
+    return [...new Map(result.map(a=>[a.url,a])).values()];
+  }
+  // AITU's English Moodle dates are in Asia/Almaty (UTC+05:00).
+  // Ignore the displayed weekday; use the explicit calendar date.
+  function dueISO(value){
+    const m=String(value||"").match(/(?:\w+,\s*)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if(!m)return null;
+    const month=["january","february","march","april","may","june","july","august","september","october","november","december"].indexOf(m[2].toLowerCase());
+    const day=+m[1],year=+m[3],h=+m[4],minute=+m[5];
+    if(month<0||h<1||h>12||minute>59||day<1||day>new Date(Date.UTC(year,month+1,0)).getUTCDate())return null;
+    const pad=v=>String(v).padStart(2,"0");
+    return year+"-"+pad(month+1)+"-"+pad(day)+"T"+pad(h%12+(m[6].toUpperCase()==="PM"?12:0))+":"+pad(minute)+":00+05:00";
+  }
+  function assignmentTitle(d,a){
+    if(a.title && a.title!==heading(d))return a.title;
+    const root=main(d);
+    const h=root.querySelector("h1,h2");
+    return clean(h?.textContent)||a.title||heading(d)||a.kind;
+  }
   function files(root,base) {
     const out=new Map();
     for(const el of root.querySelectorAll("a[href],img[src]")) {
@@ -71,7 +112,14 @@
         const a=activity(node.getAttribute("href"),base);
         if(f&&localFiles.has(f)) return "["+(clean(inner)||"Attachment")+"]("+encodeURI(localFiles.get(f))+")";
         if(a) return "["+(clean(inner)||a.kind)+"]("+a.url+")";
-        // Keep external link labels, not possibly sensitive query strings.
+        // Keep public external destinations without query strings or fragments.
+        try{
+          const external=new URL(node.getAttribute("href"),base);
+          if(external.protocol==="https:"&&external.origin!==origin&&!external.username&&!external.password){
+            external.search=""; external.hash="";
+            return "["+(clean(inner)||external.hostname)+"]("+external.href+")";
+          }
+        }catch{}
         return inner;
       }
       if(tag==="STRONG"||tag==="B") return "**"+inner.trim()+"**";
@@ -83,7 +131,7 @@
   }
   const host=document.createElement("div"); host.id="aitu-tools-panel";
   const shadow=host.attachShadow({mode:"open"});
-  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(400px,calc(100vw - 40px));padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="page">Current course / activity</option><option value="visible">Courses visible on this page</option></select><label for="mode">Export</label><select id="mode"><option value="assign">All visible assignments + attachments</option><option value="all">Assignments + course materials</option><option value="text">Assignment instructions only</option></select><button class="primary" id="run">Download ZIP</button><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
+  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(400px,calc(100vw - 40px));padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="page">Current course / activity</option><option value="visible">Courses visible on this page</option></select><label for="week">Sections</label><select id="week"><option value="teaching">All teaching weeks (exclude General)</option><option value="current">Current week</option><option value="all">All sections including General</option></select><label for="mode">Export</label><select id="mode"><option value="assign">All visible assignments + attachments</option><option value="all">Assignments + course materials</option><option value="text">Assignment instructions only</option><option value="overdue">Past-due assignments (not necessarily unsubmitted)</option></select><button class="primary" id="run">Download ZIP</button><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
   document.documentElement.append(host);
   const $=s=>shadow.querySelector(s);
   let controller=null;
@@ -92,7 +140,7 @@
   $("#run").onclick=async()=>{
     if(controller) return;
     controller=new AbortController();
-    const signal=controller.signal, mode=$("#mode").value, scope=$("#scope").value;
+    const signal=controller.signal, mode=$("#mode").value, scope=$("#scope").value, week=$("#week").value;
     const entries=new Map(), errors=[], records=[]; let total=0, count=0;
     const log=s=>{$("#status").textContent=s;};
     const delay=()=>new Promise(resolve=>setTimeout(resolve,140));
@@ -153,11 +201,14 @@
         const dates=d.querySelector(".activity-dates, [data-region=activity-dates]");
         const status=d.querySelector(".submissionstatustable");
         if(dates&&!root.contains(dates))content+="\n\n## Dates\n"+markdown(dates,a.url,local);
-        if(status&&!root.contains(status))content+="\n\n## Submission status (private)\n"+markdown(status,a.url,local);
+        if(status&&!root.contains(status)){
+          const rows=[...status.querySelectorAll("tr")].map(tr=>[...tr.querySelectorAll("th,td")].map(td=>clean(td.textContent))).filter(row=>row.length===2&&/^(Submission status|Grading status|Time remaining|Last modified|Attempt number)$/i.test(row[0]));
+          if(rows.length)content+="\n\n## Submission status (private)\n\n| Field | Value |\n| --- | --- |\n"+rows.map(r=>"| "+r.map(x=>x.replace(/\|/g,"\\|")).join(" | ")+" |").join("\n");
+        }
       }
-      const name=heading(d)||a.title||a.kind;
+      const name=assignmentTitle(d,a);
       put(folder+"/README.md","# "+name+"\n\nSource: "+a.url+"\n\n"+content+"\n");
-      records.push({kind:a.kind,id:a.id,title:name,source:a.url,path:folder+"/README.md",attachments:local.size});
+      records.push({kind:a.kind,id:a.id,title:name,source:a.url,path:folder+"/README.md",attachments:local.size,section:a.section??null,dates:a.dates??{},due:dueISO(a.dates?.due)});
     }
     async function handle(a,folder){
       check();
@@ -177,7 +228,7 @@
             let n=(final.searchParams.get("file")||final.pathname).split("/").pop()||"resource";
             try{n=decodeURIComponent(n);}catch{}
             const path=folder+"/"+safe(n);put(path,await readBytes(r));
-            records.push({kind:a.kind,id:a.id,title:a.title,source:a.url,path});
+            records.push({kind:a.kind,id:a.id,title:a.title,source:a.url,path,section:a.section??null});
           }
         }else if(["assign","page","folder","book","url","label"].includes(a.kind)){
           const d=a.url===activity(location.href)?.url?document:await page(a.url);
@@ -199,19 +250,34 @@
             log("Scanning "+c.title);
             const d=c.url===current?.url?document:await page(c.url);
             const folder="courses/"+c.id+"-"+safe(heading(d)||c.title);
-            const list=links(main(d),c.url).filter(a=>a.kind!=="course"&&(mode==="all"||a.kind==="assign"));
-            put(folder+"/course.json",JSON.stringify({id:c.id,title:heading(d),source:c.url,activities:list},null,2));
-            for(const a of list){if(count>=MAX_ACTIVITIES){errors.push({source:c.url,error:"Activity limit reached"});break;}await handle(a,folder+"/"+a.kind+"-"+a.id+"-"+safe(a.title));}
+            const discovered=courseActivities(d,c.url);
+            const list=discovered.filter(a=>{
+              if(week==="current"&&!a.current)return false;
+              if(week==="teaching"&&a.section?.number==="0")return false;
+              if(mode!=="all"&&a.kind!=="assign")return false;
+              if(mode==="overdue"){
+                const due=dueISO(a.dates?.due);
+                if(!due||Date.parse(due)>=Date.now())return false;
+              }
+              return true;
+            });
+            put(folder+"/course.json",JSON.stringify({id:c.id,title:heading(d),source:c.url,activities:list,discoveredCount:discovered.length},null,2));
+            if(!list.length)errors.push({source:c.url,error:"No activities matched the selected filters"});
+            for(const a of list){
+              if(count>=MAX_ACTIVITIES){errors.push({source:c.url,error:"Activity limit reached"});break;}
+              const section=a.section?(a.section.number==="0"?"general":safe(a.section.name)):"unsectioned";
+              await handle(a,folder+"/"+section+"/"+a.kind+"-"+a.id+"-"+safe(a.title));
+            }
           }catch(e){check();errors.push({source:c.url,error:e.message});}
         }
       }else if(current&&current.kind!=="course"){
         if(mode!=="all"&&current.kind!=="assign")throw Error("Choose course materials to export this activity.");
-        await handle({...current,title:heading(document)},"activity-"+current.id+"-"+safe(heading(document)));
+        const title=assignmentTitle(document,current); await handle({...current,title},"activity-"+current.id+"-"+safe(title));
       }else throw Error("Open an LMS course or assignment, or choose visible courses.");
       check();
       if(!records.length&&entries.size===0) throw Error("No exportable content found. "+(errors[0]?.error||"Try opening a course."));
       put("CONTEXT.md","# AITU study pack\n\nExported "+new Date().toISOString()+" from the student's own Moodle session. This pack is a bounded snapshot, not a complete LMS backup. Assignment status may be private. Review before sharing.\n\nSee manifest.json for included and skipped activities. Dates and status are copied as displayed, not interpreted.\n");
-      put("manifest.json",JSON.stringify({version:1,exportedAt:new Date().toISOString(),mode,records,errors},null,2));
+      put("manifest.json",JSON.stringify({version:2,exportedAt:new Date().toISOString(),mode,week,records,errors},null,2));
       const blob=globalThis.aituZip.zip(entries), objectUrl=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=objectUrl;a.download="AITU-study-pack-"+new Date().toISOString().slice(0,10)+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
       log("ZIP prepared: "+records.length+" activities, "+entries.size+" files, "+errors.length+" skipped. Review manifest.json.");

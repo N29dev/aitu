@@ -11,7 +11,7 @@ Unofficial, local-first tools for AITU students. Export course materials and ass
 5. Open https://lms.astanait.edu.kz/ and sign in normally.
 6. Click the AITU Tools extension icon. Choose the current page/course or courses visible on the dashboard, then choose an export type.
 
-The exporter creates a ZIP on your computer. It includes Markdown/JSON, course links, assignment instructions and rubric tables, and supported Moodle attachments. A manifest lists skipped or failed items. The assignment mode includes all discovered assignments, including past deadlines; it does not yet calculate current/overdue status. Review exports before sharing with an AI or anyone else.
+The exporter creates a ZIP on your computer. It includes Markdown/JSON, course links, assignment instructions and rubric tables, and supported Moodle attachments. A manifest lists skipped or failed items. Choose all teaching weeks, the current week, or all sections (including General). The past-due mode uses the displayed AITU English due date (UTC+05:00) and does not imply that the assignment is unsubmitted. Week detection uses Moodle course section cards. The current-week filter requires Moodle to mark the section current. Review exports before sharing with an AI or anyone else.
 
 ## Website
 
@@ -22,7 +22,7 @@ The exporter creates a ZIP on your computer. It includes Markdown/JSON, course l
 - Manifest V3, activeTab and scripting only. No cookie permission, no external analytics, no credentials or content uploaded to a server.
 - Export is explicitly initiated on the LMS tab; requests are same-origin read-only GETs for recognized course/activity and content URLs. Never bypass access restrictions or use without university permission.
 - The public repository must never contain private student data or course materials.
-- This is an early prototype; AITU's authenticated HTML has not been tested. Moodle layouts vary. Discovery is limited to links exposed by the selected pages; additional sections, external videos, quizzes, grades, and folders are not supported yet. Exports can contain private information in assignment status; review before sharing.
+- This is an early prototype; The v0.1.0 assignment exporter was tested by a student on a live AITU course. v0.2.0 is adapted to the supplied course HTML structure; its live export has not yet been tested. Moodle layouts vary. Discovery is limited to links exposed by the selected pages; additional sections, external videos, quizzes, grades, and folders are not supported yet. Exports can contain private information in assignment status; review before sharing.
 - ZIP is stored (uncompressed), capped at 100 MiB of payload, with per-file 30 MiB limits and bounded discovery.
 
-Next: test real course and dashboard selectors, add a course/activity selection preview, reliable deadline filtering, and optional calendar export.
+Next: verify v0.2.0 on live courses, test multi-course materials, add per-week selection and a course/activity preview, optional calendar export. Never commit raw LMS HTML or student ZIP exports.
