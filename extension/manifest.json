@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "AITU Tools",
+  "version": "0.1.0",
+  "description": "Local, read-only Moodle course and assignment exports.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_title": "AITU Tools — export LMS materials"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

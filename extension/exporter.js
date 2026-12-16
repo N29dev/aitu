@@ -1,0 +1,221 @@
+(() => {
+  "use strict";
+  if (location.origin !== "https://lms.astanait.edu.kz") return;
+  if (document.getElementById("aitu-tools-panel")) return;
+  const origin=location.origin, enc=new TextEncoder();
+  const MAX_TOTAL=100*1024*1024, MAX_FILE=30*1024*1024, MAX_ACTIVITIES=150, MAX_COURSES=15;
+  const safe = s => String(s||"untitled").normalize("NFKC").replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,"_").replace(/^\.+|[. ]+$/g,"").slice(0,100)||"untitled";
+  const clean = s => String(s||"").replace(/\s+/g," ").trim();
+  const main = d => d.querySelector("#region-main, main, [role=main]") || d.body;
+  const heading = d => clean(d.querySelector("h1")?.textContent || d.title);
+  function url(raw,base=location.href) {
+    try { const u=new URL(raw,base); return u.origin===origin && u.protocol==="https:" ? u : null; } catch { return null; }
+  }
+  function activity(raw,base) {
+    const u=url(raw,base); if(!u) return null;
+    const m=u.pathname.match(/^\/(course\/view|mod\/(assign|resource|page|folder|url|book|label)\/view)\.php$/);
+    const id=u.searchParams.get("id");
+    if(!m || !/^\d+$/.test(id||"")) return null;
+    return {kind:m[2]||"course",id,url:origin+u.pathname+"?id="+id};
+  }
+  function fileUrl(raw,base) {
+    const u=url(raw,base);
+    if(!u || !/^\/pluginfile\.php(?:\/|$)/.test(u.pathname)) return null;
+    // Moodle may use path arguments or a file query. Never retain session keys/tokens.
+    const p=u.searchParams.get("file");
+    const f=new URL(u.pathname,origin);
+    if(p && p.startsWith("/")) f.searchParams.set("file",p);
+    if(f.pathname==="/pluginfile.php" && !p) return null;
+    f.searchParams.set("forcedownload","1");
+    return f.href;
+  }
+  function links(root,base) {
+    const out=new Map();
+    for(const a of root.querySelectorAll("a[href]")) {
+      const x=activity(a.getAttribute("href"),base);
+      if(x&&!out.has(x.url)) out.set(x.url,{...x,title:clean(a.textContent)||x.kind+" "+x.id});
+    }
+    return [...out.values()];
+  }
+  function files(root,base) {
+    const out=new Map();
+    for(const el of root.querySelectorAll("a[href],img[src]")) {
+      const f=fileUrl(el.getAttribute(el.tagName==="IMG"?"src":"href"),base);
+      if(f&&!out.has(f)) out.set(f,clean(el.getAttribute("alt")||el.textContent)||"");
+    }
+    return out;
+  }
+  function markdown(root,base,localFiles) {
+    const walk=node=>{
+      if(node.nodeType===3) return node.nodeValue.replace(/\s+/g," ");
+      if(node.nodeType!==1) return "";
+      const tag=node.tagName;
+      if(["SCRIPT","STYLE","FORM","INPUT","BUTTON","NAV","NOSCRIPT","SELECT","TEXTAREA","IFRAME"].includes(tag)) return "";
+      if(tag==="IMG") {
+        const f=fileUrl(node.getAttribute("src"),base);
+        return f&&localFiles.has(f)?"\n![Image]("+encodeURI(localFiles.get(f))+")\n":"";
+      }
+      if(tag==="TABLE") {
+        const rows=[...node.querySelectorAll("tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>clean(c.textContent).replace(/\|/g,"\\|")));
+        if(!rows.length) return "";
+        const n=Math.max(...rows.map(r=>r.length));
+        const row=r=>"| "+Array.from({length:n},(_,i)=>r[i]||"").join(" | ")+" |";
+        return "\n\n"+row(rows[0])+"\n"+row(Array(n).fill("---"))+"\n"+rows.slice(1).map(row).join("\n")+"\n\n";
+      }
+      const inner=[...node.childNodes].map(walk).join("");
+      if(/^H[1-6]$/.test(tag)) return "\n\n"+"#".repeat(Number(tag[1]))+" "+inner.trim()+"\n\n";
+      if(tag==="LI") return "\n- "+inner.trim();
+      if(tag==="BR") return "\n";
+      if(tag==="A") {
+        const f=fileUrl(node.getAttribute("href"),base);
+        const a=activity(node.getAttribute("href"),base);
+        if(f&&localFiles.has(f)) return "["+(clean(inner)||"Attachment")+"]("+encodeURI(localFiles.get(f))+")";
+        if(a) return "["+(clean(inner)||a.kind)+"]("+a.url+")";
+        // Keep external link labels, not possibly sensitive query strings.
+        return inner;
+      }
+      if(tag==="STRONG"||tag==="B") return "**"+inner.trim()+"**";
+      if(tag==="PRE") return "\n\n    "+node.textContent.replace(/\n/g,"\n    ")+"\n\n";
+      if(["P","DIV","SECTION","UL","OL","ARTICLE"].includes(tag)) return "\n"+inner+"\n";
+      return inner;
+    };
+    return walk(root).replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
+  }
+  const host=document.createElement("div"); host.id="aitu-tools-panel";
+  const shadow=host.attachShadow({mode:"open"});
+  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(400px,calc(100vw - 40px));padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="page">Current course / activity</option><option value="visible">Courses visible on this page</option></select><label for="mode">Export</label><select id="mode"><option value="assign">All visible assignments + attachments</option><option value="all">Assignments + course materials</option><option value="text">Assignment instructions only</option></select><button class="primary" id="run">Download ZIP</button><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
+  document.documentElement.append(host);
+  const $=s=>shadow.querySelector(s);
+  let controller=null;
+  $(".close").onclick=()=>{controller?.abort();host.remove();};
+  $("#cancel").onclick=()=>controller?.abort();
+  $("#run").onclick=async()=>{
+    if(controller) return;
+    controller=new AbortController();
+    const signal=controller.signal, mode=$("#mode").value, scope=$("#scope").value;
+    const entries=new Map(), errors=[], records=[]; let total=0, count=0;
+    const log=s=>{$("#status").textContent=s;};
+    const delay=()=>new Promise(resolve=>setTimeout(resolve,140));
+    function check(){if(signal.aborted) throw new DOMException("Cancelled","AbortError");}
+    function put(path,data){
+      const length=typeof data==="string"?enc.encode(data).length:data.length;
+      if(total+length>MAX_TOTAL) throw Error("Archive payload limit reached");
+      if(entries.has(path)) throw Error("Duplicate archive path");
+      entries.set(path,data);total+=length;
+    }
+    async function request(u){
+      check();await delay();check();
+      const r=await fetch(u,{credentials:"same-origin",signal,cache:"no-store",referrerPolicy:"same-origin"});
+      if(!r.ok || !url(r.url) || /\/login\//.test(new URL(r.url).pathname)) throw Error("Unavailable or sign-in required");
+      return r;
+    }
+    async function page(u){
+      const r=await request(u);
+      if(!(r.headers.get("content-type")||"").includes("text/html")) throw Error("Expected an HTML page");
+      const d=new DOMParser().parseFromString(await r.text(),"text/html");
+      if(d.querySelector('form#login, input[name="password"]')) throw Error("Sign in required");
+      return d;
+    }
+    async function readBytes(r){
+      const expected=Number(r.headers.get("content-length")||0);
+      const max=Math.min(MAX_FILE,MAX_TOTAL-total-65536);
+      if(max<=0||expected>max) throw Error("File exceeds export limit");
+      if(!r.body) throw Error("Empty response");
+      const reader=r.body.getReader(), chunks=[];let size=0;
+      try{
+        while(true){check();const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error("File exceeds export limit");chunks.push(value);}
+      }finally{await reader.cancel().catch(()=>{});}
+      const out=new Uint8Array(size);let i=0;for(const c of chunks){out.set(c,i);i+=c.length;}return out;
+    }
+    async function attach(f,folder,index,label){
+      const r=await request(f);
+      const type=r.headers.get("content-type")||"";
+      if(/text\/html/i.test(type)) throw Error("File returned HTML; skipped");
+      const final=new URL(r.url);
+      const filePath=final.searchParams.get("file")||final.pathname;
+      let name=filePath.split("/").pop()||label||"attachment";
+      try{name=decodeURIComponent(name);}catch{}
+      const relative="files/"+String(index).padStart(3,"0")+"-"+safe(name);
+      put(folder+"/"+relative,await readBytes(r));return relative;
+    }
+    async function writePage(d,a,folder){
+      const root=a.kind==="assign"?(d.querySelector("#intro, .activity-description, .activity-information .description")||main(d)):main(d);
+      const local=new Map();let i=0;
+      if(mode!=="text"){
+        for(const [f,label] of files(root,a.url)){
+          check();
+          if(i>=50){errors.push({source:a.url,error:"Attachment count limit reached"});break;}
+          try{local.set(f,await attach(f,folder,++i,label));}catch(e){check();errors.push({source:a.url,error:"Attachment skipped: "+e.message});}
+        }
+      }
+      let content=markdown(root,a.url,local);
+      if(a.kind==="assign"){
+        const dates=d.querySelector(".activity-dates, [data-region=activity-dates]");
+        const status=d.querySelector(".submissionstatustable");
+        if(dates&&!root.contains(dates))content+="\n\n## Dates\n"+markdown(dates,a.url,local);
+        if(status&&!root.contains(status))content+="\n\n## Submission status (private)\n"+markdown(status,a.url,local);
+      }
+      const name=heading(d)||a.title||a.kind;
+      put(folder+"/README.md","# "+name+"\n\nSource: "+a.url+"\n\n"+content+"\n");
+      records.push({kind:a.kind,id:a.id,title:name,source:a.url,path:folder+"/README.md",attachments:local.size});
+    }
+    async function handle(a,folder){
+      check();
+      if(++count>MAX_ACTIVITIES){errors.push({source:a.url,error:"Activity limit reached"});return;}
+      log("Exporting "+count+": "+a.title+"\n"+(total/1048576).toFixed(1)+" MiB collected");
+      try{
+        if(a.kind==="resource"){
+          if(mode!=="all")return;
+          // A Moodle resource may redirect to a file or return a page with a file link.
+          const r=await request(a.url);
+          if((r.headers.get("content-type")||"").includes("text/html")){
+            const d=new DOMParser().parseFromString(await r.text(),"text/html");
+            await writePage(d,a,folder);
+          }else{
+            const final=new URL(r.url);
+            if(!/^\/pluginfile\.php(?:\/|$)/.test(final.pathname))throw Error("Unsupported resource response");
+            let n=(final.searchParams.get("file")||final.pathname).split("/").pop()||"resource";
+            try{n=decodeURIComponent(n);}catch{}
+            const path=folder+"/"+safe(n);put(path,await readBytes(r));
+            records.push({kind:a.kind,id:a.id,title:a.title,source:a.url,path});
+          }
+        }else if(["assign","page","folder","book","url","label"].includes(a.kind)){
+          const d=a.url===activity(location.href)?.url?document:await page(a.url);
+          await writePage(d,a,folder);
+        }
+      }catch(e){check();errors.push({source:a.url,error:e.message});}
+    }
+    $("#run").disabled=true;$("#cancel").disabled=false;
+    try{
+      const current=activity(location.href);
+      const courseLinks=links(document,location.href).filter(x=>x.kind==="course").slice(0,MAX_COURSES);
+      let courses=scope==="visible"?courseLinks:current?.kind==="course"?[{...current,title:heading(document)}]:[];
+      if(scope==="visible"&&current?.kind==="course"&&!courses.some(x=>x.id===current.id))courses=[{...current,title:heading(document)},...courses].slice(0,MAX_COURSES);
+      if(scope==="visible"&&courses.length===0&&current?.kind!=="course")throw Error("No course links found. Open a course or dashboard.");
+      if(courses.length){
+        for(const c of courses){
+          check();if(count>=MAX_ACTIVITIES)break;
+          try{
+            log("Scanning "+c.title);
+            const d=c.url===current?.url?document:await page(c.url);
+            const folder="courses/"+c.id+"-"+safe(heading(d)||c.title);
+            const list=links(main(d),c.url).filter(a=>a.kind!=="course"&&(mode==="all"||a.kind==="assign"));
+            put(folder+"/course.json",JSON.stringify({id:c.id,title:heading(d),source:c.url,activities:list},null,2));
+            for(const a of list){if(count>=MAX_ACTIVITIES){errors.push({source:c.url,error:"Activity limit reached"});break;}await handle(a,folder+"/"+a.kind+"-"+a.id+"-"+safe(a.title));}
+          }catch(e){check();errors.push({source:c.url,error:e.message});}
+        }
+      }else if(current&&current.kind!=="course"){
+        if(mode!=="all"&&current.kind!=="assign")throw Error("Choose course materials to export this activity.");
+        await handle({...current,title:heading(document)},"activity-"+current.id+"-"+safe(heading(document)));
+      }else throw Error("Open an LMS course or assignment, or choose visible courses.");
+      check();
+      if(!records.length&&entries.size===0) throw Error("No exportable content found. "+(errors[0]?.error||"Try opening a course."));
+      put("CONTEXT.md","# AITU study pack\n\nExported "+new Date().toISOString()+" from the student's own Moodle session. This pack is a bounded snapshot, not a complete LMS backup. Assignment status may be private. Review before sharing.\n\nSee manifest.json for included and skipped activities. Dates and status are copied as displayed, not interpreted.\n");
+      put("manifest.json",JSON.stringify({version:1,exportedAt:new Date().toISOString(),mode,records,errors},null,2));
+      const blob=globalThis.aituZip.zip(entries), objectUrl=URL.createObjectURL(blob);
+      const a=document.createElement("a");a.href=objectUrl;a.download="AITU-study-pack-"+new Date().toISOString().slice(0,10)+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
+      log("ZIP prepared: "+records.length+" activities, "+entries.size+" files, "+errors.length+" skipped. Review manifest.json.");
+    }catch(e){log(signal.aborted?"Export cancelled.":e.message);}
+    finally{controller=null;$("#run").disabled=false;$("#cancel").disabled=true;}
+  };
+})();
