@@ -26,3 +26,7 @@ The exporter creates a ZIP on your computer. It includes Markdown/JSON, course l
 - ZIP is stored (uncompressed), capped at 100 MiB of payload, with per-file 30 MiB limits and bounded discovery.
 
 Next: verify v0.2.0 on live courses, test multi-course materials, add per-week selection and a course/activity preview, optional calendar export. Never commit raw LMS HTML or student ZIP exports.
+
+## v0.3.0
+
+Exports inline Moodle labels/announcements and assignment descriptions that are already visible on course pages, even when the assignment link is restricted. It never opens restricted activities or downloads their hidden attachments. The default mode includes course materials and announcements; no empty ZIP is offered when filters match nothing. Past-due mode includes announcements for context. Tested against the structure of supplied HTML, not yet live-tested. Dates use the displayed AITU timezone.

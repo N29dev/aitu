@@ -49,17 +49,25 @@
         const card=cm.querySelector('[data-activityname]');
         const link=cm.querySelector(".activityname a[href]");
         const a=link&&activity(link.getAttribute("href"),base);
-        // Restricted cards are visible but not linked; never synthesize a URL for them.
-        if(!a||a.kind==="course"||cm.querySelector(".availabilityinfo.isrestricted"))continue;
+        const restricted=!!cm.querySelector(".availabilityinfo.isrestricted");
+        const inline=cm.querySelector(".activity-altcontent");
+        const kind=cm.classList.contains("modtype_label")?"label":cm.classList.contains("modtype_assign")?"assign":null;
+        // Visible inline content is readable without opening an activity. Never generate
+        // links for unavailable cards, or request their hidden resources.
+        if((!a||restricted)&&(!kind||!inline))continue;
+        if(a?.kind==="course")continue;
         const dates={};
         for(const item of cm.querySelectorAll(".activity-dates .date-item")){
           const label=clean(item.querySelector(".date-item-label")?.textContent).replace(/:$/,"").toLowerCase();
           if(label)dates[label]=clean(item.textContent).replace(/^[^:]+:\s*/,"");
         }
-        result.push({...a,title:clean(card?.getAttribute("data-activityname")||link.textContent)||a.kind,section:{number,name:sectionName},current:section.classList.contains("current"),dates});
+        const inlineOnly=!a||restricted;
+        const item={...(inlineOnly?{kind,id:cm.getAttribute("data-id"),url:base}:a),title:clean(card?.getAttribute("data-activityname")||link?.textContent)||kind||a?.kind,section:{number,name:sectionName},current:section.classList.contains("current"),dates,inlineOnly,restricted};
+        if(inlineOnly)Object.defineProperty(item,"inlineNode",{value:inline,enumerable:false});
+        result.push(item);
       }
     }
-    return [...new Map(result.map(a=>[a.url,a])).values()];
+    return [...new Map(result.map(a=>[a.kind+":"+a.id,a])).values()];
   }
   // AITU's English Moodle dates are in Asia/Almaty (UTC+05:00).
   // Ignore the displayed weekday; use the explicit calendar date.
@@ -131,7 +139,7 @@
   }
   const host=document.createElement("div"); host.id="aitu-tools-panel";
   const shadow=host.attachShadow({mode:"open"});
-  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(400px,calc(100vw - 40px));padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="page">Current course / activity</option><option value="visible">Courses visible on this page</option></select><label for="week">Sections</label><select id="week"><option value="teaching">All teaching weeks (exclude General)</option><option value="current">Current week</option><option value="all">All sections including General</option></select><label for="mode">Export</label><select id="mode"><option value="assign">All visible assignments + attachments</option><option value="all">Assignments + course materials</option><option value="text">Assignment instructions only</option><option value="overdue">Past-due assignments (not necessarily unsubmitted)</option></select><button class="primary" id="run">Download ZIP</button><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
+  shadow.innerHTML='<style>:host{all:initial}*{box-sizing:border-box}.panel{position:fixed;right:20px;top:70px;z-index:2147483647;width:min(400px,calc(100vw - 40px));padding:20px;background:#142033;color:#f1f5f9;border:1px solid #35465d;border-radius:16px;box-shadow:0 12px 48px #0006;font:14px/1.5 system-ui}h2{margin:0 0 6px;font-size:22px}p{margin:8px 0;color:#bac9db}label{display:block;margin:14px 0 5px}select,button{font:inherit;color:inherit;border:1px solid #41536e;border-radius:8px;padding:10px;background:#22334c;width:100%}button{cursor:pointer;margin-top:10px}button:disabled{opacity:.5;cursor:default}.primary{background:#2668c7;border:0;font-weight:600}.close{float:right;width:auto;margin:0;padding:2px 8px}pre{white-space:pre-wrap;max-height:145px;overflow:auto;color:#b8d3fa;font:12px/1.5 monospace}</style><div class="panel"><button class="close" aria-label="Close">×</button><h2>AITU Tools</h2><p>Local study packs. Nothing is uploaded.</p><label for="scope">Scope</label><select id="scope"><option value="page">Current course / activity</option><option value="visible">Courses visible on this page</option></select><label for="week">Sections</label><select id="week"><option value="teaching">All teaching weeks (exclude General)</option><option value="current">Current week</option><option value="all">All sections including General</option></select><label for="mode">Export</label><select id="mode"><option value="all">Assignments + course materials</option><option value="assign">Assignments + announcements + attachments</option><option value="text">Assignment instructions only</option><option value="overdue">Past-due assignments (not necessarily unsubmitted)</option></select><button class="primary" id="run">Download ZIP</button><button id="cancel" disabled>Cancel</button><pre id="status" role="status" aria-live="polite">Open a course or dashboard to start.</pre><p>Only export materials you are permitted to use. Review before sharing.</p></div>';
   document.documentElement.append(host);
   const $=s=>shadow.querySelector(s);
   let controller=null;
@@ -215,6 +223,16 @@
       if(++count>MAX_ACTIVITIES){errors.push({source:a.url,error:"Activity limit reached"});return;}
       log("Exporting "+count+": "+a.title+"\n"+(total/1048576).toFixed(1)+" MiB collected");
       try{
+        if(a.inlineOnly){
+          const name=a.title||a.kind;
+          const content=markdown(a.inlineNode,a.url,new Map());
+          const dates=Object.entries(a.dates||{}).map(([k,v])=>"- "+k+": "+v).join("\n");
+          const note=a.restricted?"**Restricted activity:** only the description already visible on the course page was exported. The assignment page and hidden attachments were not accessed.":"Visible course announcement.";
+          const path=folder+"/README.md";
+          put(path,"# "+name+"\n\nSource: "+a.url+"\n\n"+note+"\n\n"+dates+"\n\n"+content+"\n");
+          records.push({kind:a.kind,id:a.id,title:name,source:a.url,path,section:a.section,dates:a.dates,due:dueISO(a.dates?.due),inlineOnly:true,restricted:a.restricted,attachments:0});
+          return;
+        }
         if(a.kind==="resource"){
           if(mode!=="all")return;
           // A Moodle resource may redirect to a file or return a page with a file link.
@@ -254,8 +272,9 @@
             const list=discovered.filter(a=>{
               if(week==="current"&&!a.current)return false;
               if(week==="teaching"&&a.section?.number==="0")return false;
-              if(mode!=="all"&&a.kind!=="assign")return false;
+              if(mode!=="all"&&a.kind!=="assign"&&a.kind!=="label")return false;
               if(mode==="overdue"){
+                if(a.kind==="label")return true;
                 const due=dueISO(a.dates?.due);
                 if(!due||Date.parse(due)>=Date.now())return false;
               }
@@ -275,9 +294,9 @@
         const title=assignmentTitle(document,current); await handle({...current,title},"activity-"+current.id+"-"+safe(title));
       }else throw Error("Open an LMS course or assignment, or choose visible courses.");
       check();
-      if(!records.length&&entries.size===0) throw Error("No exportable content found. "+(errors[0]?.error||"Try opening a course."));
+      if(!records.length) throw Error("No activities exported. "+(errors[0]?.error||"Try choosing Assignments + course materials or a different week."));
       put("CONTEXT.md","# AITU study pack\n\nExported "+new Date().toISOString()+" from the student's own Moodle session. This pack is a bounded snapshot, not a complete LMS backup. Assignment status may be private. Review before sharing.\n\nSee manifest.json for included and skipped activities. Dates and status are copied as displayed, not interpreted.\n");
-      put("manifest.json",JSON.stringify({version:2,exportedAt:new Date().toISOString(),mode,week,records,errors},null,2));
+      put("manifest.json",JSON.stringify({version:3,exportedAt:new Date().toISOString(),mode,week,records,errors},null,2));
       const blob=globalThis.aituZip.zip(entries), objectUrl=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=objectUrl;a.download="AITU-study-pack-"+new Date().toISOString().slice(0,10)+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
       log("ZIP prepared: "+records.length+" activities, "+entries.size+" files, "+errors.length+" skipped. Review manifest.json.");
